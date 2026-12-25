@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Twister 扭扭樂轉盤 | 響應式互動版</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Google Fonts (Inter & Noto Sans TC) -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;900&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+  <style>
+    /* 全局字體與背景設定，模擬照片中的深綠色桌面 */
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      background: radial-gradient(circle at center, #0e7a53 0%, #065236 100%);
+      touch-action: manipulation; /* 優化觸控點擊反應，防止雙擊縮放 */
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 轉盤本體陰影與立體感 */
+    .spinner-board-shadow {
+      box-shadow: 
+        0 20px 50px rgba(0, 0, 0, 0.55),
+        0 4px 12px rgba(0, 0, 0, 0.35),
+        inset 0 2px 6px rgba(255, 255, 255, 0.9);
+    }
+
+    /* 指針旋轉動畫與物理陰影 */
+    #spinner-needle {
+      transform-origin: 250px 250px; /* SVG viewBox 中心點 */
+      transition: transform 0s linear;
+      filter: drop-shadow(0px 8px 10px rgba(0, 0, 0, 0.45));
+    }
+
+    /* 結果卡片彈出動畫 */
+    @keyframes popIn {
+      0% { transform: scale(0.85); opacity: 0; }
+      70% { transform: scale(1.03); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+    }
+
+    /* 轉盤點擊回饋 */
+    .board-active:active {
+      transform: scale(0.985);
+    }
+  </style>
+</head>
+<body class="min-h-screen w-full flex flex-col lg:flex-row items-center justify-center lg:justify-between max-w-6xl mx-auto p-3 sm:p-5 gap-5 lg:gap-8 overflow-x-hidden text-white">
+
+  <!-- 左側欄：說明文字、設定按鈕、結果卡片與旋轉按鈕 -->
+  <div class="w-full max-w-md lg:w-[370px] xl:w-[390px] flex flex-col items-start gap-4 z-10 shrink-0">
+    <!-- 標題與說明 -->
+    <header class="w-full flex flex-col items-start gap-3">
+      <div class="w-full text-left">
+        <h1 class="text-2xl sm:text-3xl font-black tracking-tight flex items-center gap-2 drop-shadow-md">
+          <span class="inline-flex gap-1">
+            <span class="w-3 h-3 rounded-full bg-red-500 inline-block"></span>
+            <span class="w-3 h-3 rounded-full bg-yellow-400 inline-block"></span>
+            <span class="w-3 h-3 rounded-full bg-green-500 inline-block"></span>
+            <span class="w-3 h-3 rounded-full bg-blue-500 inline-block"></span>
+          </span>
+          Twister 轉盤
+        </h1>
+        <p class="text-xs sm:text-sm text-emerald-100/90 mt-1">點擊轉盤或按鈕即可旋轉（支援空白鍵）</p>
+      </div>
+
+      <!-- 設定按鈕列 -->
+      <div class="w-full flex flex-wrap items-center justify-start gap-2">
+        <!-- 語言顯示切換 (雙語 / 中文 / EN) -->
+        <div class="flex items-center p-1 rounded-xl bg-white/15 backdrop-blur-md border border-white/20 text-xs sm:text-sm font-bold" role="group" aria-label="結果語言切換">
+          <button type="button" data-lang="bilingual" class="lang-btn px-2.5 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition cursor-pointer">雙語</button>
+          <button type="button" data-lang="zh" class="lang-btn px-2.5 py-1.5 rounded-lg text-white hover:bg-white/15 transition cursor-pointer">中文</button>
+          <button type="button" data-lang="en" class="lang-btn px-2.5 py-1.5 rounded-lg text-white hover:bg-white/15 transition cursor-pointer">EN</button>
+        </div>
+
+        <button id="sound-toggle" type="button" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/20 text-sm font-bold flex items-center gap-1.5 transition cursor-pointer" title="開關音效">
+          <span id="sound-icon">🔊</span>
+          <span class="hidden sm:inline" id="sound-text">音效開</span>
+        </button>
+        <button id="voice-toggle" type="button" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/20 text-sm font-bold flex items-center gap-1.5 transition cursor-pointer" title="開關語音報讀">
+          <span id="voice-icon">🗣️</span>
+          <span class="hidden sm:inline" id="voice-text">語音開</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 結果顯示卡片與旋轉按鈕 -->
+    <footer class="w-full flex flex-col items-stretch gap-3">
+      <!-- 結果顯示卡片 -->
+      <div id="result-card" class="w-full min-h-[84px] rounded-2xl bg-white/95 text-slate-900 shadow-2xl px-3.5 py-3 flex items-center justify-start gap-3 border-4 border-white transition-all">
+        <div id="result-color-dot" class="w-11 h-11 rounded-full bg-slate-200 border-4 border-slate-300 shadow-inner flex-shrink-0 flex items-center justify-center text-xl">
+          👆
+        </div>
+        <div class="flex-1 min-w-0 text-left">
+          <div id="result-zh" class="text-lg sm:text-xl font-black tracking-tight text-slate-800 leading-snug break-words">
+            Tap the spinner to play
+          </div>
+          <div id="result-en" class="text-xs sm:text-sm font-bold text-slate-500 uppercase tracking-wide leading-snug break-words mt-0.5">
+            準備開始！
+          </div>
+        </div>
+      </div>
+
+      <!-- 上一回合小紀錄 -->
+      <div id="prev-result" class="hidden w-full items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-black/20 text-xs text-emerald-100/80">
+        <span class="shrink-0">上一次紀錄</span>
+        <span id="prev-result-text" class="font-bold text-white text-right break-words">—</span>
+      </div>
+
+      <!-- 醒目的大按鈕 (方便觸控螢幕或筆電滑鼠點擊) -->
+      <button id="spin-btn" type="button" class="w-full py-4 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-500 hover:from-amber-200 hover:to-amber-400 active:scale-[0.98] text-slate-900 font-black text-xl sm:text-2xl shadow-[0_6px_0_#b45309,0_12px_20px_rgba(0,0,0,0.3)] transition-all cursor-pointer">
+        SPIN (旋轉指針)
+      </button>
+    </footer>
+  </div>
+
+  <!-- 右側互動轉盤區：維持原本的轉盤大小 -->
+  <main class="flex items-center justify-center shrink-0">
+    <!-- 響應式正方形容器：自動適應手機、平板與大螢幕 -->
+    <div id="spinner-container" class="board-active relative w-[86vw] max-w-[460px] sm:max-w-[520px] lg:max-w-[560px] aspect-square rounded-full spinner-board-shadow bg-[#f7f7f5] cursor-pointer transition-transform duration-150">
+      
+      <!-- 完整還原照片的 SVG 轉盤 -->
+      <svg id="spinner-svg" viewBox="0 0 500 500" class="w-full h-full rounded-full block">
+        <defs>
+          <!-- 轉盤底板微弱漸層 -->
+          <radialGradient id="boardGrad" cx="50%" cy="50%" r="50%">
+            <stop offset="85%" stop-color="#fcfcfa" />
+            <stop offset="100%" stop-color="#e8e8e4" />
+          </radialGradient>
+          <!-- 黑色指針材質漸層 -->
+          <linearGradient id="needleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#2c2c2c" />
+            <stop offset="50%" stop-color="#141414" />
+            <stop offset="100%" stop-color="#2a2a2a" />
+          </linearGradient>
+        </defs>
+
+        <!-- 1. 白色底圓 -->
+        <circle cx="250" cy="250" r="248" fill="url(#boardGrad)" />
+
+        <!-- 2. 十字分隔線 (傾斜 45 度劃分四個象限) -->
+        <g stroke="#333333" stroke-width="2" stroke-linecap="round">
+          <line x1="115" y1="115" x2="385" y2="385" />
+          <line x1="385" y1="115" x2="115" y2="385" />
+        </g>
+
+        <!-- 3. 外圈 16 個顏色圓點 (將由 JS 精準計算並渲染，確保與邏輯完全對齊) -->
+        <g id="dots-layer"></g>
+
+        <!-- 4. 四個象限的文字與手腳圖示 (完全依照照片位置與顏色) -->
+        
+        <!-- 上象限：LEFT FOOT (紅襪子) -->
+        <g id="quad-left-foot">
+          <text x="250" y="132" text-anchor="middle" font-size="18" font-weight="900" fill="#222" letter-spacing="0.5">LEFT FOOT</text>
+          <!-- 紅色襪子圖示 (上移並置中，遠離交叉線) -->
+          <g transform="translate(216, 140) scale(0.9)">
+            <path d="M 10 2 L 32 2 L 32 34 L 58 46 Q 66 50 66 60 L 66 66 L 10 66 Z" fill="#e52538" stroke="#1a1a1a" stroke-width="2.5" stroke-linejoin="round"/>
+            <!-- 襪口直條紋 -->
+            <line x1="16" y1="2" x2="16" y2="18" stroke="#1a1a1a" stroke-width="2"/>
+            <line x1="21" y1="2" x2="21" y2="18" stroke="#1a1a1a" stroke-width="2"/>
+            <line x1="26" y1="2" x2="26" y2="18" stroke="#1a1a1a" stroke-width="2"/>
+            <!-- 腳跟與腳趾線條 -->
+            <path d="M 10 44 Q 25 46 26 66" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+            <line x1="48" y1="41" x2="48" y2="66" stroke="#1a1a1a" stroke-width="2"/>
+          </g>
+        </g>
+
+        <!-- 右象限：LEFT HAND (藍手掌) -->
+        <g id="quad-left-hand" transform="rotate(90, 250, 250)">
+          <text x="250" y="132" text-anchor="middle" font-size="18" font-weight="900" fill="#222" letter-spacing="0.5">LEFT HAND</text>
+          <!-- 藍色手掌圖示 (水平鏡像，讓大拇指朝向正確位置) -->
+          <g transform="translate(283, 142) scale(-0.9, 0.9)">
+            <path d="M 22 62 L 22 44 L 8 36 Q 3 33 6 27 Q 9 22 15 26 L 23 32 L 23 12 Q 23 6 28 6 Q 33 6 33 12 L 33 28 L 35 28 L 35 6 Q 35 1 40 1 Q 45 1 45 6 L 45 28 L 47 28 L 47 10 Q 47 5 52 5 Q 57 5 57 10 L 57 32 L 59 32 L 59 20 Q 59 15 63 15 Q 68 15 68 20 L 68 48 Q 68 62 52 62 Z" fill="#0088d6" stroke="#1a1a1a" stroke-width="2.5" stroke-linejoin="round"/>
+          </g>
+        </g>
+
+        <!-- 下象限：RIGHT FOOT (黃襪子) -->
+        <g id="quad-right-foot" transform="rotate(180, 250, 250)">
+          <text x="250" y="132" text-anchor="middle" font-size="18" font-weight="900" fill="#222" letter-spacing="0.5">RIGHT FOOT</text>
+          <!-- 黃色襪子圖示 (水平鏡像，修正腳趾方向) -->
+          <g transform="translate(284, 140) scale(-0.9, 0.9)">
+            <path d="M 10 2 L 32 2 L 32 34 L 58 46 Q 66 50 66 60 L 66 66 L 10 66 Z" fill="#f7e214" stroke="#1a1a1a" stroke-width="2.5" stroke-linejoin="round"/>
+            <line x1="16" y1="2" x2="16" y2="18" stroke="#1a1a1a" stroke-width="2"/>
+            <line x1="21" y1="2" x2="21" y2="18" stroke="#1a1a1a" stroke-width="2"/>
+            <line x1="26" y1="2" x2="26" y2="18" stroke="#1a1a1a" stroke-width="2"/>
+            <path d="M 10 44 Q 25 46 26 66" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+            <line x1="48" y1="41" x2="48" y2="66" stroke="#1a1a1a" stroke-width="2"/>
+          </g>
+        </g>
+
+        <!-- 左象限：RIGHT HAND (綠手掌) -->
+        <g id="quad-right-hand" transform="rotate(270, 250, 250)">
+          <text x="250" y="132" text-anchor="middle" font-size="18" font-weight="900" fill="#222" letter-spacing="0.5">RIGHT HAND</text>
+          <!-- 綠色手掌圖示 (上移並置中，遠離交叉線) -->
+          <g transform="translate(217, 142) scale(0.9)">
+            <path d="M 22 62 L 22 44 L 8 36 Q 3 33 6 27 Q 9 22 15 26 L 23 32 L 23 12 Q 23 6 28 6 Q 33 6 33 12 L 33 28 L 35 28 L 35 6 Q 35 1 40 1 Q 45 1 45 6 L 45 28 L 47 28 L 47 10 Q 47 5 52 5 Q 57 5 57 10 L 57 32 L 59 32 L 59 20 Q 59 15 63 15 Q 68 15 68 20 L 68 48 Q 68 62 52 62 Z" fill="#7cb82f" stroke="#1a1a1a" stroke-width="2.5" stroke-linejoin="round"/>
+          </g>
+        </g>
+
+        <!-- 5. 黑色實體旋轉指針 (預設指向正上方 0 度) -->
+        <g id="spinner-needle">
+          <!-- 指針主體：尖端朝上 (y=46)，尾端圓弧朝下 (y=360) -->
+          <path d="M 250 42 
+                   L 264 250 
+                   C 267 290, 272 340, 268 358 
+                   A 18 18 0 0 1 232 358 
+                   C 228 340, 233 290, 236 250 
+                   Z" 
+                fill="url(#needleGrad)" stroke="#0d0d0d" stroke-width="1.5"/>
+          <!-- 中央反光凹槽與軸心扣 -->
+          <circle cx="250" cy="250" r="14" fill="#181818" stroke="#3a3a3a" stroke-width="2"/>
+          <circle cx="250" cy="250" r="7" fill="#080808" stroke="#4d4d4d" stroke-width="1"/>
+          <circle cx="247" cy="247" r="2" fill="#666666" opacity="0.6"/>
+        </g>
+      </svg>
+    </div>
+  </main>
+
+  <script>
+    /**
+     * 定義轉盤 16 個格子的資料，順時針從正上方 (-45° ~ 315°) 依序排列
+     * 完全對應照片中 IMG_3468.jpg 的順序：
+     * - LEFT FOOT (上象限): 黃、綠、紅、(再接藍) -> 修正為嚴格順時針四等分：
+     *   每象限佔 90 度，內含 4 個顏色圓點（各佔 22.5 度）
+     */
+    const COLOR_MAP = {
+      red:    { zh: '紅色', en: 'RED',    hex: '#e52538', border: '#b01626' },
+      yellow: { zh: '黃色', en: 'YELLOW', hex: '#f7e214', border: '#cbb700' },
+      green:  { zh: '綠色', en: 'GREEN',  hex: '#7cb82f', border: '#5c8c1f' },
+      blue:   { zh: '藍色', en: 'BLUE',   hex: '#0088d6', border: '#00629c' }
+    };
+
+    // 嚴格對照照片中的順時針順序（0 度在正上方 12 點鐘方向）
+    // 上象限 (LEFT FOOT, -45° ~ +45°): 藍, 黃, 綠, 紅
+    // 右象限 (LEFT HAND, +45° ~ +135°): 藍, 黃, 綠, 紅
+    // 下象限 (RIGHT FOOT, +135° ~ +225°): 藍, 黃, 綠, 紅
+    // 左象限 (RIGHT HAND, +225° ~ +315°): 藍, 黃, 綠, 紅
+    const QUADRANTS = [
+      { key: 'LEFT FOOT',  zh: '左腳', en: 'LEFT FOOT',  colors: ['blue', 'yellow', 'green', 'red'] },
+      { key: 'LEFT HAND',  zh: '左手', en: 'LEFT HAND',  colors: ['blue', 'yellow', 'green', 'red'] },
+      { key: 'RIGHT FOOT', zh: '右腳', en: 'RIGHT FOOT', colors: ['blue', 'yellow', 'green', 'red'] },
+      { key: 'RIGHT HAND', zh: '右手', en: 'RIGHT HAND', colors: ['blue', 'yellow', 'green', 'red'] }
+    ];
+
+    // 展開成 16 個精準角度區塊
+    const SEGMENTS = [];
+    let angleCursor = -45; // 從左上 45 度分隔線開始順時針繪製
+    QUADRANTS.forEach((quad) => {
+      quad.colors.forEach((colorKey) => {
+        const centerAngle = angleCursor + 11.25; // 每格 22.5 度，中心為 +11.25 度
+        SEGMENTS.push({
+          partZh: quad.zh,
+          partEn: quad.en,
+          colorKey: colorKey,
+          color: COLOR_MAP[colorKey],
+          startAngle: angleCursor,
+          endAngle: angleCursor + 22.5,
+          centerAngle: centerAngle
+        });
+        angleCursor += 22.5;
+      });
+    });
+
+    // DOM 元素參考
+    const dotsLayer = document.getElementById('dots-layer');
+    const spinnerNeedle = document.getElementById('spinner-needle');
+    const spinnerContainer = document.getElementById('spinner-container');
+    const spinBtn = document.getElementById('spin-btn');
+    const resultCard = document.getElementById('result-card');
+    const resultColorDot = document.getElementById('result-color-dot');
+    const resultZh = document.getElementById('result-zh');
+    const resultEn = document.getElementById('result-en');
+    const prevResult = document.getElementById('prev-result');
+    const prevResultText = document.getElementById('prev-result-text');
+    const soundToggle = document.getElementById('sound-toggle');
+    const voiceToggle = document.getElementById('voice-toggle');
+
+    // 狀態變數
+    let currentRotation = 0; // 目前累計角度
+    let isSpinning = false;
+    let soundEnabled = true;
+    let voiceEnabled = true;
+    let displayLang = 'bilingual'; // 'bilingual' | 'zh' | 'en'
+    let currentResultSeg = null;
+    let prevResultSeg = null;
+    let audioCtx = null;
+    let speechUnlocked = false; // 標記平板語音引擎是否已解鎖
+
+    // 初始化 Web Audio API
+    function initAudio() {
+      try {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+          }
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+      } catch (e) {}
+    }
+
+    // 解鎖平板 / 手機瀏覽器的 SpeechSynthesis 自動播放限制
+    function unlockSpeech() {
+      if (speechUnlocked || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const silentUtter = new SpeechSynthesisUtterance(' ');
+        silentUtter.volume = 0;
+        silentUtter.rate = 10;
+        window.speechSynthesis.speak(silentUtter);
+        speechUnlocked = true;
+      } catch (e) {}
+    }
+
+    // 1. 動態繪製外圈 16 個顏色圓點 (確保視覺與角度邏輯 100% 吻合)
+    function renderDots() {
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const cx = 250;
+      const cy = 250;
+      const radius = 196; // 圓點中心距離轉盤圓心的距離
+      const dotRadius = 31; // 每個圓點的大小
+
+      dotsLayer.innerHTML = '';
+      SEGMENTS.forEach((seg) => {
+        // SVG 0 度在正上方 (12 點鐘)，轉為標準數學弧度需減去 90 度
+        const rad = (seg.centerAngle - 90) * (Math.PI / 180);
+        const x = cx + radius * Math.cos(rad);
+        const y = cy + radius * Math.sin(rad);
+
+        const circle = document.createElementNS(svgNS, 'circle');
+        circle.setAttribute('cx', x.toFixed(2));
+        circle.setAttribute('cy', y.toFixed(2));
+        circle.setAttribute('r', dotRadius);
+        circle.setAttribute('fill', seg.color.hex);
+        circle.setAttribute('stroke', seg.color.border);
+        circle.setAttribute('stroke-width', '2');
+        dotsLayer.appendChild(circle);
+      });
+    }
+
+    // 2. 旋轉滴答聲 (原始版本：清脆三角波短促滴答聲)
+    function playTickSound() {
+      if (!soundEnabled || !audioCtx) return;
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(180, audioCtx.currentTime + 0.035);
+        gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.035);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.04);
+      } catch (e) {}
+    }
+
+    // 停駐音效 (原始版本：C5, E5, G5 輕快三音和弦)
+    function playWinSound() {
+      if (!soundEnabled || !audioCtx) return;
+      try {
+        const now = audioCtx.currentTime;
+        const notes = [523.25, 659.25, 783.99]; // C5, E5, G5 輕快和弦
+        notes.forEach((freq, i) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.07);
+          gain.gain.setValueAtTime(0.15, now + i * 0.07);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.35);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + i * 0.07);
+          osc.stop(now + i * 0.07 + 0.36);
+        });
+      } catch (e) {}
+    }
+
+    // 語音報讀功能 (依據選擇的語言自動切換，並相容平板依序報讀)
+    function speakResult(seg) {
+      if (!voiceEnabled || !('speechSynthesis' in window) || !seg) return;
+      try {
+        window.speechSynthesis.cancel();
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+
+        if (displayLang === 'en') {
+          const utterEn = new SpeechSynthesisUtterance(`${seg.partEn}, ${seg.color.en}`);
+          utterEn.lang = 'en-US';
+          utterEn.rate = 1.0;
+          window.speechSynthesis.speak(utterEn);
+        } else if (displayLang === 'zh') {
+          const utterZh = new SpeechSynthesisUtterance(`${seg.partZh}，${seg.color.zh}`);
+          utterZh.lang = 'zh-TW';
+          utterZh.rate = 1.05;
+          window.speechSynthesis.speak(utterZh);
+        } else {
+          // 雙語模式：先唸英文，唸完後再接續唸中文（避免平板忽略第二句）
+          const utterEn = new SpeechSynthesisUtterance(`${seg.partEn}, ${seg.color.en}`);
+          utterEn.lang = 'en-US';
+          utterEn.rate = 1.0;
+          utterEn.onend = () => {
+            if (!voiceEnabled) return;
+            const utterZh = new SpeechSynthesisUtterance(`${seg.partZh}，${seg.color.zh}`);
+            utterZh.lang = 'zh-TW';
+            utterZh.rate = 1.05;
+            window.speechSynthesis.speak(utterZh);
+          };
+          window.speechSynthesis.speak(utterEn);
+        }
+      } catch (e) {}
+    }
+
+    // 依據當前語言模式更新結果卡片與紀錄文字
+    function updateResultText() {
+      const setTexts = (zhText, enText, showEn) => {
+        resultZh.textContent = zhText;
+        resultEn.textContent = enText;
+        if (showEn) {
+          resultEn.classList.remove('hidden');
+        } else {
+          resultEn.classList.add('hidden');
+        }
+      };
+
+      if (!currentResultSeg) {
+        if (displayLang === 'zh') {
+          setTexts('準備開始！', '', false);
+        } else if (displayLang === 'en') {
+          setTexts('Ready to spin!', '', false);
+        } else {
+          setTexts('Tap the spinner to play', '準備開始！', true);
+        }
+        return;
+      }
+
+      if (displayLang === 'zh') {
+        setTexts(`${currentResultSeg.partZh} ・ ${currentResultSeg.color.zh}`, '', false);
+      } else if (displayLang === 'en') {
+        setTexts(`${currentResultSeg.partEn} ・ ${currentResultSeg.color.en}`, '', false);
+      } else {
+        setTexts(
+          `${currentResultSeg.partEn} ・ ${currentResultSeg.color.en}`,
+          `${currentResultSeg.partZh} ・ ${currentResultSeg.color.zh}`,
+          true
+        );
+      }
+
+      // 同步更新「上一次」紀錄文字
+      if (prevResultSeg) {
+        if (displayLang === 'zh') {
+          prevResultText.textContent = `${prevResultSeg.partZh}・${prevResultSeg.color.zh}`;
+        } else if (displayLang === 'en') {
+          prevResultText.textContent = `${prevResultSeg.partEn}・${prevResultSeg.color.en}`;
+        } else {
+          prevResultText.textContent = `${prevResultSeg.partEn}・${prevResultSeg.color.en} (${prevResultSeg.partZh}・${prevResultSeg.color.zh})`;
+        }
+      }
+    }
+
+    // 同步更新旋轉按鈕狀態
+    function setSpinButtonsState(disabled, label) {
+      if (!spinBtn) return;
+      spinBtn.disabled = disabled;
+      spinBtn.textContent = label;
+      if (disabled) {
+        spinBtn.classList.add('opacity-70', 'cursor-not-allowed');
+      } else {
+        spinBtn.classList.remove('opacity-70', 'cursor-not-allowed');
+      }
+    }
+
+    // 3. 物理減速旋轉主邏輯
+    function spin() {
+      if (isSpinning) return;
+      initAudio();
+      unlockSpeech(); // 在點擊當下先解鎖平板語音
+      isSpinning = true;
+
+      // UI 進入旋轉中狀態
+      setSpinButtonsState(true, displayLang === 'en' ? 'Spinning...' : (displayLang === 'zh' ? '旋轉中...' : 'Spinning... (旋轉中)'));
+      const spinLabelZh = displayLang === 'zh' ? '轉動中...' : 'Spinning...';
+      resultZh.textContent = spinLabelZh;
+      if (displayLang === 'bilingual') {
+        resultEn.textContent = '轉動中...';
+        resultEn.classList.remove('hidden');
+      } else {
+        resultEn.classList.add('hidden');
+      }
+      resultColorDot.style.backgroundColor = '#e2e8f0';
+      resultColorDot.style.borderColor = '#cbd5e1';
+      resultColorDot.textContent = '🌀';
+      resultCard.classList.remove('animate-pop');
+
+      // 隨機決定旋轉圈數 (5 ~ 8 圈) 與隨機停止角度
+      const extraSpins = 5 + Math.floor(Math.random() * 4);
+      const randomSegmentIndex = Math.floor(Math.random() * SEGMENTS.length);
+      const targetSeg = SEGMENTS[randomSegmentIndex];
+      // 在該圓點範圍內加入微幅隨機偏移 (-7° ~ +7°)，模擬真實停駐
+      const jitter = (Math.random() * 14) - 7;
+      const targetAngleMod = (targetSeg.centerAngle + jitter + 360) % 360;
+
+      const currentMod = ((currentRotation % 360) + 360) % 360;
+      let deltaAngle = targetAngleMod - currentMod;
+      if (deltaAngle < 0) deltaAngle += 360;
+
+      const totalDelta = extraSpins * 360 + deltaAngle;
+      const startRotation = currentRotation;
+      const endRotation = startRotation + totalDelta;
+      const duration = 3200 + Math.random() * 900; // 3.2 ~ 4.1 秒
+      const startTime = performance.now();
+
+      let lastTickSegment = Math.floor(startRotation / 22.5);
+
+      function animate(now) {
+        const elapsed = now - startTime;
+        const progress = Math.min(elapsed / duration, 1);
+
+        // Quartic Ease-Out 減速曲線 (模擬真實轉盤摩擦力)
+        const eased = 1 - Math.pow(1 - progress, 4);
+        const angleNow = startRotation + totalDelta * eased;
+
+        spinnerNeedle.style.transform = `rotate(${angleNow}deg)`;
+
+        // 每經過一個圓點區塊 (22.5度) 發出滴答聲
+        const currentSegIdx = Math.floor(angleNow / 22.5);
+        if (currentSegIdx !== lastTickSegment) {
+          lastTickSegment = currentSegIdx;
+          playTickSound();
+        }
+
+        if (progress < 1) {
+          requestAnimationFrame(animate);
+        } else {
+          // 旋轉結束
+          currentRotation = endRotation;
+          isSpinning = false;
+          showResult(targetSeg);
+        }
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    // 4. 顯示結果與紀錄
+    function showResult(seg) {
+      // 更新上一回合紀錄
+      if (currentResultSeg) {
+        prevResultSeg = currentResultSeg;
+        prevResult.classList.remove('hidden');
+        prevResult.classList.add('flex');
+      }
+      currentResultSeg = seg;
+
+      // 更新結果卡片視覺
+      resultColorDot.style.backgroundColor = seg.color.hex;
+      resultColorDot.style.borderColor = seg.color.border;
+      resultColorDot.textContent = '';
+
+      updateResultText();
+      resultCard.classList.add('animate-pop');
+
+      // 恢復按鈕
+      setSpinButtonsState(
+        false,
+        displayLang === 'en' ? 'SPIN AGAIN' : (displayLang === 'zh' ? '再轉一次' : 'SPIN AGAIN (再轉一次)')
+      );
+
+      playWinSound();
+      speakResult(seg);
+    }
+
+    // 語言切換按鈕事件監聽
+    document.querySelectorAll('.lang-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        displayLang = btn.dataset.lang;
+        document.querySelectorAll('.lang-btn').forEach((b) => {
+          b.className = 'lang-btn px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-white hover:bg-white/15 transition cursor-pointer';
+        });
+        btn.className = 'lang-btn px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition cursor-pointer';
+
+        if (!isSpinning) {
+          updateResultText();
+          const btnText = currentResultSeg
+            ? (displayLang === 'en' ? 'SPIN AGAIN' : (displayLang === 'zh' ? '再轉一次' : 'SPIN AGAIN (再轉一次)'))
+            : (displayLang === 'en' ? 'SPIN' : (displayLang === 'zh' ? '旋轉指針' : 'SPIN (旋轉指針)'));
+          setSpinButtonsState(false, btnText);
+        }
+      });
+    });
+
+    // 事件監聽：支援點擊轉盤、點擊按鈕、按空白鍵
+    spinnerContainer.addEventListener('click', spin);
+    spinBtn.addEventListener('click', spin);
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        spin();
+      }
+    });
+
+    // 音效開關切換
+    soundToggle.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+      document.getElementById('sound-text').textContent = soundEnabled ? '音效開' : '音效關';
+    });
+
+    // 語音開關切換
+    voiceToggle.addEventListener('click', () => {
+      voiceEnabled = !voiceEnabled;
+      if (voiceEnabled) unlockSpeech();
+      document.getElementById('voice-icon').textContent = voiceEnabled ? '🗣️' : '🤐';
+      document.getElementById('voice-text').textContent = voiceEnabled ? '語音開' : '語音關';
+    });
+
+    // 初始化渲染
+    renderDots();
+  </script>
+</body>
+</html>
